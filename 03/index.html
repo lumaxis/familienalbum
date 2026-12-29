@@ -1,0 +1,79 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline';img-src data:;connect-src 'self';form-action 'none';base-uri 'none'"><title>Familienkarte · Privater Zugang</title>
+<style>
+*{box-sizing:border-box}body{--ink:#134f44;display:grid;place-items:center;min-height:100svh;margin:0;padding:16px;background:linear-gradient(151deg,#d8e9df,#fbf9f2 67%);color:var(--ink);font:16px/1.53 system-ui,sans-serif}
+main{width:min(456px,100%);background:#fffefa;border:1px solid #7365552b;padding:clamp(22px,6vw,43px);border-radius:18px;box-shadow:0 12px 50px #3426170c;text-align:center}
+svg{width:53px;height:53px}small{font-size:11px;letter-spacing:2px;text-transform:uppercase;display:block;margin:12px 0}
+h1{font:normal clamp(31px,7vw,46px) Georgia,serif;letter-spacing:-.04em;margin:8px 0 16px}
+p{font-size:15px;color:#555751;margin:0 0 25px}label{font-weight:600;display:block;text-align:left;font-size:14px}
+input,button{font:inherit;color:inherit}input{width:100%;border:1px solid #ccc9c0;border-radius:8px;padding:13px 10px;margin:6px 0;letter-spacing:1px}
+button{color:white;background:var(--ink);border:0;width:100%;padding:14px 12px;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.55}input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #c28b42;outline-offset:2px}a{color:inherit;text-underline-offset:4px}aside{font-size:13px;color:#62665e;margin-top:21px}
+#err{color:#8e341c;text-align:left;font-size:14px}#err:not(:empty){padding:9px 0}form[hidden]{display:none}
+</style></head>
+<body><main>
+<svg viewBox="0 0 36 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 37V10M18 32Q8 31 5 25M18 32Q28 31 31 25M18 23Q8 22 6 13M18 23Q28 22 30 13"/><path fill="currentColor" stroke="none" d="M18 15Q10 9 18 2Q26 9 18 15M15 19Q7 17 10 8Q18 12 15 19M21 19Q29 17 26 8Q18 12 21 19M11 26Q3 27 1 18Q10 18 11 26M25 26Q33 27 35 18Q26 18 25 26"/></svg>
+<small>Privater Zugang</small><h1>Familienkarte</h1>
+<p id="intro" role="status">Gib den persönlichen Zugangscode für diese Karte ein.</p>
+<form id="gate" autocomplete="off"><label for="key">Zugangscode</label><input id="key" type="password" autocapitalize="characters" spellcheck="false" autocorrect="off" autocomplete="off" required maxlength="60" placeholder="Code einfügen"><div id="err" role="alert"></div><button id="submit" type="submit">Karte öffnen →</button></form>
+<aside>Die Karte wird direkt auf deinem Gerät entschlüsselt. Der Code bleibt im Browser.</aside><noscript>Bitte aktiviere JavaScript in deinem Browser.</noscript>
+</main><script>
+const encoder=new TextEncoder(),input=document.getElementById('key'),btn=document.getElementById('submit'),err=document.getElementById('err');
+async function latest(){
+ const url=new URL('album.bin',location.href);
+ url.searchParams.set('t',Date.now().toString(36));
+ const response=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'});
+ if(!response.ok)throw Error('offline');
+ const bytes=new Uint8Array(await response.arrayBuffer());
+ if(bytes.length<44)throw Error('empty');
+ return bytes
+}
+async function openAlbum(raw,bytes){
+ const code=raw.toUpperCase().replace(/[\s-]/g,'');
+
+ const seed=await crypto.subtle.importKey('raw',encoder.encode(code),'PBKDF2',false,['deriveKey']);
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes.slice(0,16),iterations:600000},seed,{name:'AES-GCM',length:256},false,['decrypt']);
+ const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(16,28),additionalData:encoder.encode('Album-03')},key,bytes.slice(28));
+ return new TextDecoder().decode(clear)
+}
+const gate=document.getElementById('gate'),intro=document.getElementById('intro'),welcome=intro.textContent;
+let busy=false;
+function manual(message){
+ busy=false;gate.hidden=false;intro.textContent=welcome;
+ btn.disabled=false;btn.textContent='Karte öffnen →';err.textContent=message;
+}
+async function unlock(raw,direct=false){
+ if(busy)return;
+ if(!window.crypto?.subtle){manual('Bitte öffne den vollständigen Link in Safari, Chrome oder Firefox.');return}
+ busy=true;err.textContent='';btn.disabled=true;btn.textContent='Karte wird geöffnet …';
+ if(direct){gate.hidden=true;intro.textContent='Die aktuelle Karte wird geöffnet …'}
+ let html,bytes;
+ try{bytes=await latest()}catch{
+  manual('Die aktuelle Karte konnte nicht geladen werden. Bitte prüfe die Internetverbindung und öffne den Link erneut.');
+  return
+ }
+ try{html=await openAlbum(raw,bytes)}catch{
+  manual(direct?'Der Link passt nicht zu dieser Karte. Bitte öffne den vollständigen Link aus der Nachricht oder gib den Code ein.':'Der Code passt nicht zu dieser Karte. Bitte prüfe ihn noch einmal.');
+  if(!direct)input.select();
+  return
+ }
+ input.value='';
+ document.open();document.write(html);document.close();
+ window.addEventListener('hashchange',()=>{if(/^#[a-zA-Z2-9-]{20,24}$/.test(location.hash))location.reload()})
+}
+function clearCode(){
+ try{history.replaceState(null,'',location.pathname)}catch{}
+}
+function viaLink(){
+ const raw=location.hash.slice(1);
+ if(raw||location.search)clearCode();
+ if(!raw)return;
+ if(!/^(?:[A-Z2-9]{20}|(?:[A-Z2-9]{4}-){4}[A-Z2-9]{4})$/i.test(raw)){
+  manual('Der Link scheint unvollständig zu sein. Bitte öffne den ganzen Link aus der Nachricht oder gib den Code ein.');
+  return
+ }
+ return unlock(raw,true)
+}
+gate.addEventListener('submit',e=>{e.preventDefault();return unlock(input.value)});
+window.addEventListener('hashchange',viaLink);
+viaLink();
+</script></body></html>
