@@ -13,7 +13,7 @@ button:disabled{opacity:.55}input:focus-visible,button:focus-visible,a:focus-vis
 <body><main>
 <svg viewBox="0 0 36 40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M18 37V10M18 32Q8 31 5 25M18 32Q28 31 31 25M18 23Q8 22 6 13M18 23Q28 22 30 13"/><path fill="currentColor" stroke="none" d="M18 15Q10 9 18 2Q26 9 18 15M15 19Q7 17 10 8Q18 12 15 19M21 19Q29 17 26 8Q18 12 21 19M11 26Q3 27 1 18Q10 18 11 26M25 26Q33 27 35 18Q26 18 25 26"/></svg>
 <small>Privat · Ausgabe 01</small><h1>Familienalbum</h1>
-<p>Gib den persönlichen Zugangscode für dieses Album ein.</p>
+<p id="intro" role="status">Gib den persönlichen Zugangscode für dieses Album ein.</p>
 <form id="gate" autocomplete="off"><label for="key">Zugangscode</label><input id="key" type="password" autocapitalize="characters" spellcheck="false" autocorrect="off" autocomplete="off" required maxlength="60" placeholder="Code einfügen"><div id="err" role="alert"></div><button id="submit" type="submit">Album öffnen →</button></form>
 <aside>Das Album wird direkt auf deinem Gerät entschlüsselt. Der Code bleibt im Browser.</aside><noscript>Bitte aktiviere JavaScript in deinem Browser.</noscript>
 </main><script>
@@ -26,12 +26,41 @@ async function openAlbum(raw){
  const clear=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(16,28),additionalData:encoder.encode('Album-01')},key,bytes.slice(28));
  return new TextDecoder().decode(clear)
 }
-document.getElementById('gate').addEventListener('submit',async e=>{
- e.preventDefault();err.textContent='';
- if(!window.crypto?.subtle){err.textContent='Öffne bitte den HTTPS-Link im Browser.';return}
- btn.disabled=true;btn.textContent='Album wird geöffnet …';
+const gate=document.getElementById('gate'),intro=document.getElementById('intro'),welcome=intro.textContent;
+let busy=false;
+function manual(message){
+ busy=false;gate.hidden=false;intro.textContent=welcome;
+ btn.disabled=false;btn.textContent='Album öffnen →';err.textContent=message;
+}
+async function unlock(raw,direct=false){
+ if(busy)return;
+ if(!window.crypto?.subtle){manual('Bitte öffne den vollständigen Link in Safari, Chrome oder Firefox.');return}
+ busy=true;err.textContent='';btn.disabled=true;btn.textContent='Album wird geöffnet …';
+ if(direct){gate.hidden=true;intro.textContent='Das Album wird geöffnet …'}
  let html;
- try{html=await openAlbum(input.value)}catch{input.select();err.textContent='Der Code passt nicht zu diesem Album. Bitte prüfe Code und Link.';btn.disabled=false;btn.textContent='Album öffnen →';return}
- input.value='';document.open();document.write(html);document.close()
-})
+ try{html=await openAlbum(raw)}catch{
+  manual(direct?'Der Link passt nicht zu diesem Album. Bitte öffne den vollständigen Link aus der Nachricht oder gib den Code ein.':'Der Code passt nicht zu diesem Album. Bitte prüfe ihn noch einmal.');
+  if(!direct)input.select();
+  return
+ }
+ input.value='';
+ document.open();document.write(html);document.close();
+ window.addEventListener('hashchange',()=>{if(/^#[a-zA-Z2-9-]{20,24}$/.test(location.hash))clearCode()})
+}
+function clearCode(){
+ try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+}
+function viaLink(){
+ const raw=location.hash.slice(1);
+ if(!raw)return;
+ clearCode();
+ if(!/^(?:[A-Z2-9]{20}|(?:[A-Z2-9]{4}-){4}[A-Z2-9]{4})$/i.test(raw)){
+  manual('Der Link scheint unvollständig zu sein. Bitte öffne den ganzen Link aus der Nachricht oder gib den Code ein.');
+  return
+ }
+ return unlock(raw,true)
+}
+gate.addEventListener('submit',e=>{e.preventDefault();return unlock(input.value)});
+window.addEventListener('hashchange',viaLink);
+viaLink();
 </script></body></html>
